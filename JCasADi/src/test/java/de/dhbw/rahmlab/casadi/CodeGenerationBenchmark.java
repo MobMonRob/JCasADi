@@ -49,6 +49,7 @@ public class CodeGenerationBenchmark {
         Function fMx;
         Function f1;
         Function g1;
+        Function fSin;
         Dict optionsWithHeader;
         Dict jitOptionsO3;
         StdVectorDM arg;
@@ -71,6 +72,11 @@ public class CodeGenerationBenchmark {
                     new StdVectorSX(new SX[] { SxStatic.sin(x1) }));
             g1 = new Function("g", new StdVectorSX(new SX[] { y1 }),
                     new StdVectorSX(new SX[] { SxStatic.cos(y1) }));
+            // The same function as "f" in gen.c/gen.so, used as the unloaded
+            // baseline for the external load and JIT compile benchmarks.
+            SX x2 = SxStatic.sym("x");
+            fSin = new Function("f", new StdVectorSX(new SX[] { x2 }),
+                    new StdVectorSX(new SX[] { SxStatic.sin(x2) }));
 
             optionsWithHeader = new Dict();
             optionsWithHeader.put("with_header", new GenericType(true));
@@ -131,6 +137,13 @@ public class CodeGenerationBenchmark {
         codeGenerator.add(state.g1);
         codeGenerator.generate();
         return codeGenerator;
+    }
+
+    @Benchmark
+    public StdVectorDM pureFunctionCall(BenchmarkState state) {
+        StdVectorDM res = new StdVectorDM();
+        state.fSin.call(state.arg, res);
+        return res;
     }
 
     @Benchmark
