@@ -42,6 +42,29 @@ import org.openjdk.jmh.annotations.Warmup;
 @Fork(1)
 public class CodeGenerationBenchmark {
 
+    /**
+     * Number of nested transcendental operations of the computationally heavy
+     * function. Tune this to scale the per-call computation time.
+     */
+    private static final int HEAVY_ITERATIONS = 2000;
+
+    /**
+     * Creates a smooth function that is expensive to evaluate, used both for the
+     * pure call baseline and - via the generated C code - for the external load
+     * and JIT compile benchmarks. The single-use recurrence keeps the expression
+     * size linear ({@code O(n)}) while each call performs {@code n} sin
+     * evaluations, so the computation dominates the wrapper overhead.
+     */
+    private static Function createComputationallyHeavyFunction(String name) {
+        SX x = SxStatic.sym("x");
+        SX acc = x;
+        for (int i = 0; i < HEAVY_ITERATIONS; i++) {
+            acc = SxStatic.plus(SxStatic.sin(acc), x);
+        }
+        return new Function(name, new StdVectorSX(new SX[] { x }),
+                new StdVectorSX(new SX[] { acc }));
+    }
+
     @State(Scope.Benchmark)
     public static class BenchmarkState {
 
@@ -49,7 +72,7 @@ public class CodeGenerationBenchmark {
         Function fMx;
         Function f1;
         Function g1;
-        Function fSin;
+        Function fHeavy;
         Dict optionsWithHeader;
         Dict jitOptionsO3;
         StdVectorDM arg;
@@ -72,11 +95,9 @@ public class CodeGenerationBenchmark {
                     new StdVectorSX(new SX[] { SxStatic.sin(x1) }));
             g1 = new Function("g", new StdVectorSX(new SX[] { y1 }),
                     new StdVectorSX(new SX[] { SxStatic.cos(y1) }));
-            // The same function as "f" in gen.c/gen.so, used as the unloaded
-            // baseline for the external load and JIT compile benchmarks.
-            SX x2 = SxStatic.sym("x");
-            fSin = new Function("f", new StdVectorSX(new SX[] { x2 }),
-                    new StdVectorSX(new SX[] { SxStatic.sin(x2) }));
+            // The computationally heavy function, called directly as the unloaded
+            // baseline and generated into gen.c/gen.so as "f" below.
+            fHeavy = createComputationallyHeavyFunction("f");
 
             optionsWithHeader = new Dict();
             optionsWithHeader.put("with_header", new GenericType(true));
@@ -87,7 +108,7 @@ public class CodeGenerationBenchmark {
             // Pre-generate gen.c and compile gen.so so that neither C code
             // generation nor gcc time ends up in the JIT/load measurements.
             CodeGenerator codeGenerator = new CodeGenerator("gen.c", optionsWithHeader);
-            codeGenerator.add(f1);
+            codeGenerator.add(fHeavy);
             codeGenerator.add(g1);
             codeGenerator.generate();
             compileToSharedLibrary("gen.c", "gen.so");
@@ -142,7 +163,7 @@ public class CodeGenerationBenchmark {
     @Benchmark
     public StdVectorDM pureFunctionCall(BenchmarkState state) {
         StdVectorDM res = new StdVectorDM();
-        state.fSin.call(state.arg, res);
+        state.fHeavy.call(state.arg, res);
         return res;
     }
 
